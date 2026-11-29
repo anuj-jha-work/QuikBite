@@ -23,6 +23,9 @@ func TestUnauthenticatedRequestsDenied(t *testing.T) {
 	if w.Code != 200 || !strings.Contains(w.Body.String(), "Google sign-in setup is pending") {
 		t.Fatal("missing login page")
 	}
+	if w.Header().Get("Referrer-Policy") != "strict-origin" {
+		t.Fatal("form POSTs must retain their origin without exposing URL paths")
+	}
 }
 func TestCustomerViewNoStaffControls(t *testing.T) {
 	var b bytes.Buffer

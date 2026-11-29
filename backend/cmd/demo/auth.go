@@ -118,7 +118,9 @@ func (a *authConfig) renderLogin(w http.ResponseWriter, notice string) {
 func (s *store) authHandler(a *authConfig, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
-		w.Header().Set("Referrer-Policy", "no-referrer")
+		// Preserve the origin on same-origin form POSTs (including logout),
+		// without disclosing URL paths or OAuth callback query parameters.
+		w.Header().Set("Referrer-Policy", "strict-origin")
 		w.Header().Set("X-Frame-Options", "DENY")
 		if r.Method == "GET" && (r.URL.Path == "/healthz" || r.URL.Path == "/readyz") {
 			next.ServeHTTP(w, r)
