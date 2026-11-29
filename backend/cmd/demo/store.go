@@ -18,6 +18,8 @@ var migrations embed.FS
 
 type store struct{ db *sql.DB }
 type snapshot struct {
+	SignedIn, Staff                     bool
+	UserName                            string
 	Loading                             bool
 	Stock, Reserved, Consumed           int
 	Wasted, InventoryIssues             int
@@ -101,7 +103,7 @@ func (s *store) checkout(ctx context.Context, key string, qty int) (Order, int, 
 	if err = lockInventory(ctx, tx); err != nil {
 		return Order{}, 503, err
 	}
-	o, status, err := checkoutTx(ctx, tx, key, qty)
+	o, status, err := checkoutTx(ctx, tx, scopedKey(ctx, key), qty, owner(ctx))
 	if err != nil || status >= 400 {
 		return o, status, err
 	}
@@ -112,7 +114,7 @@ func (s *store) checkout(ctx context.Context, key string, qty int) (Order, int, 
 }
 
 // Caller holds the inventory lock. Ordinary and scheduled checkout share one atomic path.
-func checkoutTx(ctx context.Context, tx *sql.Tx, key string, qty int) (Order, int, error) {
+func checkoutTx(ctx context.Context, tx *sql.Tx, key string, qty int, user string) (Order, int, error) {
 	var available int
 	if err := tx.QueryRowContext(ctx, `SELECT available FROM inventory WHERE id=1`).Scan(&available); err != nil {
 		return Order{}, 503, err
@@ -138,7 +140,7 @@ func checkoutTx(ctx context.Context, tx *sql.Tx, key string, qty int) (Order, in
 	if _, err = tx.ExecContext(ctx, `UPDATE inventory SET available=available-$1,reserved=reserved+$1 WHERE id=1`, qty); err != nil {
 		return Order{}, 503, err
 	}
-	if err = tx.QueryRowContext(ctx, `INSERT INTO orders(request_key,quantity,total,status,prep_minutes,promised_at) VALUES($1,$2,$3,'Confirmed',$4,$5) RETURNING id,quantity,total,status,prep_minutes,promised_at`, key, qty, qty*249, prepMinutes(qty), promise).Scan(&o.ID, &o.Quantity, &o.Total, &o.Status, &o.PrepMinutes, &o.PromisedAt); err != nil {
+	if err = tx.QueryRowContext(ctx, `INSERT INTO orders(request_key,quantity,total,status,prep_minutes,promised_at,owner_id) VALUES($1,$2,$3,'Confirmed',$4,$5,NULLIF($6,'')) RETURNING id,quantity,total,status,prep_minutes,promised_at`, key, qty, qty*249, prepMinutes(qty), promise, user).Scan(&o.ID, &o.Quantity, &o.Total, &o.Status, &o.PrepMinutes, &o.PromisedAt); err != nil {
 		return Order{}, 503, err
 	}
 	if err = orderMovement(ctx, tx, o.ID, "reserve", qty); err != nil {
@@ -270,7 +272,7 @@ func (s *store) snapshot(ctx context.Context) (snapshot, error) {
 	if err = tx.QueryRowContext(ctx, `SELECT capacity,(SELECT count(*) FROM orders WHERE status='Preparing'),(SELECT count(*) FROM orders WHERE status='Confirmed') FROM kitchen_config WHERE id=1`).Scan(&v.Capacity, &v.Active, &v.Queued); err != nil {
 		return v, err
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT o.id,o.quantity,o.total,o.status,o.prep_minutes,o.promised_at,COALESCE(c.name,''),COALESCE(a.pickup_minutes,0),COALESCE(a.delivery_minutes,0),e.central_at,e.lower_at,e.upper_at,COALESCE(e.explanation,''),COALESCE(p.captured,0),COALESCE(p.refunded,0) FROM orders o LEFT JOIN assignments a ON a.order_id=o.id AND a.status IN ('Assigned','PickedUp') LEFT JOIN couriers c ON c.id=a.courier_id LEFT JOIN LATERAL (SELECT central_at,lower_at,upper_at,explanation FROM eta_estimates WHERE order_id=o.id ORDER BY id DESC LIMIT 1) e ON true LEFT JOIN LATERAL (SELECT sum(amount_minor) FILTER(WHERE kind='capture') captured,sum(amount_minor) FILTER(WHERE kind='refund') refunded FROM provider_events WHERE order_id=o.id) p ON true ORDER BY o.id ASC LIMIT 50`)
+	rows, err := tx.QueryContext(ctx, `SELECT o.id,o.quantity,o.total,o.status,o.prep_minutes,o.promised_at,COALESCE(c.name,''),COALESCE(a.pickup_minutes,0),COALESCE(a.delivery_minutes,0),e.central_at,e.lower_at,e.upper_at,COALESCE(e.explanation,''),COALESCE(p.captured,0),COALESCE(p.refunded,0) FROM orders o LEFT JOIN assignments a ON a.order_id=o.id AND a.status IN ('Assigned','PickedUp') LEFT JOIN couriers c ON c.id=a.courier_id LEFT JOIN LATERAL (SELECT central_at,lower_at,upper_at,explanation FROM eta_estimates WHERE order_id=o.id ORDER BY id DESC LIMIT 1) e ON true LEFT JOIN LATERAL (SELECT sum(amount_minor) FILTER(WHERE kind='capture') captured,sum(amount_minor) FILTER(WHERE kind='refund') refunded FROM provider_events WHERE order_id=o.id) p ON true WHERE ($1 OR o.owner_id=$2) ORDER BY o.id ASC LIMIT 50`, staffScope(ctx), owner(ctx))
 	if err != nil {
 		return v, err
 	}

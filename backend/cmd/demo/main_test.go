@@ -188,7 +188,7 @@ func TestKitchenEstimate(t *testing.T) {
 
 func TestOperationsPage(t *testing.T) {
 	var b bytes.Buffer
-	v := snapshot{Stock: 6, Reserved: 2, Consumed: 2, Capacity: 2, Active: 1, Queued: 1, Key: "test", Couriers: []Courier{{ID: 1, Name: "Asha", PickupMinutes: 3, Available: true, Busy: true}}, Orders: []Order{{ID: 1, Quantity: 2, Total: 498, Status: "Assigned", Courier: "Asha", PrepMinutes: 9, PromisedAt: time.Now(), PickupMinutes: 3, DeliveryMinutes: 12}}}
+	v := snapshot{Staff: true, Stock: 6, Reserved: 2, Consumed: 2, Capacity: 2, Active: 1, Queued: 1, Key: "test", Couriers: []Courier{{ID: 1, Name: "Asha", PickupMinutes: 3, Available: true, Busy: true}}, Orders: []Order{{ID: 1, Quantity: 2, Total: 498, Status: "Assigned", Courier: "Asha", PrepMinutes: 9, PromisedAt: time.Now(), PickupMinutes: 3, DeliveryMinutes: 12}}}
 	if err := page.Execute(&b, v); err != nil {
 		t.Fatal(err)
 	}

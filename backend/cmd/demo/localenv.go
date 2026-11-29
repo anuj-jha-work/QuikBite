@@ -25,7 +25,7 @@ func loadLocalEnv() {
 			continue
 		}
 		key = strings.TrimSpace(key)
-		if key != "DATABASE_URL" && key != "DATABASE_TEST_URL" && key != "PORT" {
+		if key != "DATABASE_URL" && key != "DATABASE_TEST_URL" && key != "PORT" && key != "GOOGLE_CLIENT_ID" && key != "GOOGLE_CLIENT_SECRET" && key != "QUICKBITE_BASE_URL" && key != "QUICKBITE_ADMIN_EMAILS" {
 			continue
 		}
 		if _, set := os.LookupEnv(key); set {

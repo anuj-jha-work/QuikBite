@@ -56,6 +56,13 @@ func (s *store) routes() http.Handler {
 			http.Error(w, "Database temporarily unavailable; retry shortly.", 503)
 			return
 		}
+		if a := actor(r.Context()); a != nil {
+			v.SignedIn = true
+			v.UserName = a.Name
+			v.Staff = a.Staff
+		} else {
+			v.Staff = true
+		}
 		var key [16]byte
 		if _, err = rand.Read(key[:]); err != nil {
 			http.Error(w, "Try again", 503)
@@ -210,12 +217,17 @@ func main() {
 		slog.Error("migration failed")
 		os.Exit(1)
 	}
+	auth, err := newAuth(ctx)
+	if err != nil {
+		slog.Error("authentication configuration unavailable")
+		os.Exit(1)
+	}
 	port := os.Getenv("PORT")
 	if port == "" {
 		port = "8080"
 	}
 	slog.Info("starting persistent synthetic demo", "port", port)
-	server := &http.Server{Addr: ":" + port, Handler: s.routes(), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 30 * time.Second}
+	server := &http.Server{Addr: ":" + port, Handler: s.authHandler(auth, s.routes()), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 30 * time.Second}
 	if err = server.ListenAndServe(); err != nil {
 		slog.Error("server stopped")
 		os.Exit(1)

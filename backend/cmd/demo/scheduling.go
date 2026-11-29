@@ -17,6 +17,7 @@ type FutureOrder struct {
 	OrderID             int64
 }
 type Group struct {
+	Owner                  string
 	ID                     int64
 	State                  string
 	Cutoff                 time.Time
@@ -24,6 +25,7 @@ type Group struct {
 	OrderID                int64
 }
 type Recurring struct {
+	Owner              string
 	ID                 int64
 	Quantity, Interval int
 	Next               time.Time
@@ -46,7 +48,7 @@ func (s *store) schedule(ctx context.Context, key string, qty, delay int) (int, 
 	if err = lockInventory(ctx, tx); err != nil {
 		return 503, err
 	}
-	key = "schedule:" + key
+	key = "schedule:" + scopedKey(ctx, key)
 	var old int
 	err = tx.QueryRowContext(ctx, `SELECT quantity FROM future_orders WHERE request_key=$1`, key).Scan(&old)
 	if err == nil {
@@ -66,7 +68,7 @@ func (s *store) schedule(ctx context.Context, key string, qty, delay int) (int, 
 	if booked+qty > capacity*10 {
 		return 409, nil
 	}
-	if _, err = tx.ExecContext(ctx, `INSERT INTO future_orders(request_key,kind,quantity,due_at) VALUES($1,'scheduled',$2,$3)`, key, qty, due); err != nil {
+	if _, err = tx.ExecContext(ctx, `INSERT INTO future_orders(request_key,kind,quantity,due_at,owner_id) VALUES($1,'scheduled',$2,$3,NULLIF($4,''))`, key, qty, due, owner(ctx)); err != nil {
 		return 503, err
 	}
 	if err = tx.Commit(); err != nil {
@@ -87,7 +89,7 @@ func (s *store) createGroup(ctx context.Context, key string, delay int) (int, er
 	if err = lockInventory(ctx, tx); err != nil {
 		return 503, err
 	}
-	if _, err = tx.ExecContext(ctx, `INSERT INTO group_orders(request_key,cutoff_at) VALUES($1,$2) ON CONFLICT(request_key) DO NOTHING`, key, time.Now().Add(time.Duration(delay)*time.Minute)); err != nil {
+	if _, err = tx.ExecContext(ctx, `INSERT INTO group_orders(request_key,cutoff_at,owner_id) VALUES($1,$2,NULLIF($3,'')) ON CONFLICT(request_key) DO NOTHING`, scopedKey(ctx, key), time.Now().Add(time.Duration(delay)*time.Minute), owner(ctx)); err != nil {
 		return 503, err
 	}
 	if err = tx.Commit(); err != nil {
@@ -154,7 +156,7 @@ func (s *store) createRecurring(ctx context.Context, key string, qty, delay, int
 	if err = lockInventory(ctx, tx); err != nil {
 		return 503, err
 	}
-	if _, err = tx.ExecContext(ctx, `INSERT INTO recurring_rules(request_key,quantity,next_at,interval_minutes) VALUES($1,$2,$3,$4) ON CONFLICT(request_key) DO NOTHING`, key, qty, time.Now().Add(time.Duration(delay)*time.Minute), interval); err != nil {
+	if _, err = tx.ExecContext(ctx, `INSERT INTO recurring_rules(request_key,quantity,next_at,interval_minutes,owner_id) VALUES($1,$2,$3,$4,NULLIF($5,'')) ON CONFLICT(request_key) DO NOTHING`, scopedKey(ctx, key), qty, time.Now().Add(time.Duration(delay)*time.Minute), interval, owner(ctx)); err != nil {
 		return 503, err
 	}
 	if err = tx.Commit(); err != nil {
@@ -215,14 +217,14 @@ func (s *store) runScheduler(ctx context.Context, advanceMinutes int) (int, erro
 		return 503, err
 	}
 	asOf := time.Now().Add(time.Duration(advanceMinutes) * time.Minute)
-	rows, err := tx.QueryContext(ctx, `SELECT id,quantity,next_at,interval_minutes FROM recurring_rules WHERE active AND next_at<=$1 ORDER BY next_at LIMIT 10`, asOf)
+	rows, err := tx.QueryContext(ctx, `SELECT id,quantity,next_at,interval_minutes,COALESCE(owner_id,'') FROM recurring_rules WHERE active AND next_at<=$1 ORDER BY next_at LIMIT 10`, asOf)
 	if err != nil {
 		return 503, err
 	}
 	var rules []Recurring
 	for rows.Next() {
 		var r Recurring
-		if err = rows.Scan(&r.ID, &r.Quantity, &r.Next, &r.Interval); err != nil {
+		if err = rows.Scan(&r.ID, &r.Quantity, &r.Next, &r.Interval, &r.Owner); err != nil {
 			rows.Close()
 			return 503, err
 		}
@@ -235,21 +237,21 @@ func (s *store) runScheduler(ctx context.Context, advanceMinutes int) (int, erro
 	}
 	for _, r := range rules {
 		key := fmt.Sprintf("recurring:%d:%d", r.ID, r.Next.UnixMicro())
-		if _, err = tx.ExecContext(ctx, `INSERT INTO future_orders(request_key,kind,quantity,due_at) VALUES($1,'recurring',$2,$3) ON CONFLICT(request_key) DO NOTHING`, key, r.Quantity, r.Next); err != nil {
+		if _, err = tx.ExecContext(ctx, `INSERT INTO future_orders(request_key,kind,quantity,due_at,owner_id) VALUES($1,'recurring',$2,$3,NULLIF($4,'')) ON CONFLICT(request_key) DO NOTHING`, key, r.Quantity, r.Next, r.Owner); err != nil {
 			return 503, err
 		}
 		if _, err = tx.ExecContext(ctx, `UPDATE recurring_rules SET next_at=$1 WHERE id=$2`, r.Next.Add(time.Duration(r.Interval)*time.Minute), r.ID); err != nil {
 			return 503, err
 		}
 	}
-	rows, err = tx.QueryContext(ctx, `SELECT g.id,g.cutoff_at,COALESCE(sum(p.quantity),0) FROM group_orders g LEFT JOIN group_participants p ON p.group_id=g.id WHERE g.state='Open' AND g.cutoff_at<=$1 GROUP BY g.id,g.cutoff_at ORDER BY g.cutoff_at LIMIT 10`, asOf)
+	rows, err = tx.QueryContext(ctx, `SELECT g.id,g.cutoff_at,COALESCE(sum(p.quantity),0),COALESCE(g.owner_id,'') FROM group_orders g LEFT JOIN group_participants p ON p.group_id=g.id WHERE g.state='Open' AND g.cutoff_at<=$1 GROUP BY g.id,g.cutoff_at,g.owner_id ORDER BY g.cutoff_at LIMIT 10`, asOf)
 	if err != nil {
 		return 503, err
 	}
 	var groups []Group
 	for rows.Next() {
 		var g Group
-		if err = rows.Scan(&g.ID, &g.Cutoff, &g.Quantity); err != nil {
+		if err = rows.Scan(&g.ID, &g.Cutoff, &g.Quantity, &g.Owner); err != nil {
 			rows.Close()
 			return 503, err
 		}
@@ -268,27 +270,28 @@ func (s *store) runScheduler(ctx context.Context, advanceMinutes int) (int, erro
 			continue
 		}
 		key := fmt.Sprintf("group:%d", g.ID)
-		if _, err = tx.ExecContext(ctx, `INSERT INTO future_orders(request_key,kind,quantity,due_at) VALUES($1,'group',$2,$3) ON CONFLICT(request_key) DO NOTHING`, key, g.Quantity, g.Cutoff); err != nil {
+		if _, err = tx.ExecContext(ctx, `INSERT INTO future_orders(request_key,kind,quantity,due_at,owner_id) VALUES($1,'group',$2,$3,NULLIF($4,'')) ON CONFLICT(request_key) DO NOTHING`, key, g.Quantity, g.Cutoff, g.Owner); err != nil {
 			return 503, err
 		}
 		if _, err = tx.ExecContext(ctx, `UPDATE group_orders SET state='Closing' WHERE id=$1`, g.ID); err != nil {
 			return 503, err
 		}
 	}
-	rows, err = tx.QueryContext(ctx, `SELECT id,request_key,quantity,kind FROM future_orders WHERE state='Pending' AND due_at<=$1 ORDER BY due_at,id LIMIT 20`, asOf)
+	rows, err = tx.QueryContext(ctx, `SELECT id,request_key,quantity,kind,COALESCE(owner_id,'') FROM future_orders WHERE state='Pending' AND due_at<=$1 ORDER BY due_at,id LIMIT 20`, asOf)
 	if err != nil {
 		return 503, err
 	}
 	type due struct {
-		id   int64
-		key  string
-		qty  int
-		kind string
+		owner string
+		id    int64
+		key   string
+		qty   int
+		kind  string
 	}
 	var pending []due
 	for rows.Next() {
 		var d due
-		if err = rows.Scan(&d.id, &d.key, &d.qty, &d.kind); err != nil {
+		if err = rows.Scan(&d.id, &d.key, &d.qty, &d.kind, &d.owner); err != nil {
 			rows.Close()
 			return 503, err
 		}
@@ -300,7 +303,7 @@ func (s *store) runScheduler(ctx context.Context, advanceMinutes int) (int, erro
 		return 503, err
 	}
 	for _, d := range pending {
-		o, status, e := checkoutTx(ctx, tx, fmt.Sprintf("future:%d", d.id), d.qty)
+		o, status, e := checkoutTx(ctx, tx, fmt.Sprintf("future:%d", d.id), d.qty, d.owner)
 		if e != nil {
 			return 503, e
 		}
@@ -331,7 +334,7 @@ func (s *store) runScheduler(ctx context.Context, advanceMinutes int) (int, erro
 }
 
 func loadPlanning(ctx context.Context, tx *sql.Tx, v *snapshot) error {
-	rows, err := tx.QueryContext(ctx, `SELECT id,kind,quantity,due_at,state,COALESCE(order_id,0),reason FROM future_orders ORDER BY id DESC LIMIT 30`)
+	rows, err := tx.QueryContext(ctx, `SELECT id,kind,quantity,due_at,state,COALESCE(order_id,0),reason FROM future_orders WHERE ($1 OR owner_id=$2) ORDER BY id DESC LIMIT 30`, staffScope(ctx), owner(ctx))
 	if err != nil {
 		return err
 	}
@@ -348,7 +351,7 @@ func loadPlanning(ctx context.Context, tx *sql.Tx, v *snapshot) error {
 	if err != nil {
 		return err
 	}
-	rows, err = tx.QueryContext(ctx, `SELECT g.id,g.cutoff_at,g.state,COALESCE(g.order_id,0),COALESCE(sum(p.quantity),0),count(p.participant) FROM group_orders g LEFT JOIN group_participants p ON p.group_id=g.id GROUP BY g.id ORDER BY g.id DESC LIMIT 20`)
+	rows, err = tx.QueryContext(ctx, `SELECT g.id,g.cutoff_at,g.state,COALESCE(g.order_id,0),COALESCE(sum(p.quantity),0),count(p.participant) FROM group_orders g LEFT JOIN group_participants p ON p.group_id=g.id WHERE ($1 OR g.owner_id=$2) GROUP BY g.id ORDER BY g.id DESC LIMIT 20`, staffScope(ctx), owner(ctx))
 	if err != nil {
 		return err
 	}
@@ -365,7 +368,7 @@ func loadPlanning(ctx context.Context, tx *sql.Tx, v *snapshot) error {
 	if err != nil {
 		return err
 	}
-	rows, err = tx.QueryContext(ctx, `SELECT id,quantity,interval_minutes,next_at,active FROM recurring_rules ORDER BY id DESC LIMIT 20`)
+	rows, err = tx.QueryContext(ctx, `SELECT id,quantity,interval_minutes,next_at,active FROM recurring_rules WHERE ($1 OR owner_id=$2) ORDER BY id DESC LIMIT 20`, staffScope(ctx), owner(ctx))
 	if err != nil {
 		return err
 	}
