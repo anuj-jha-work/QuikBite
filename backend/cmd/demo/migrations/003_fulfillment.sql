@@ -1,0 +1,15 @@
+ALTER TABLE orders DROP CONSTRAINT orders_status_check;
+ALTER TABLE orders ADD CONSTRAINT orders_status_check CHECK (status IN ('Confirmed','Preparing','Ready','Assigned','PickedUp','Delivered','Cancelled'));
+ALTER TABLE orders ADD COLUMN prep_minutes integer NOT NULL DEFAULT 7 CHECK (prep_minutes > 0);
+ALTER TABLE orders ADD COLUMN promised_at timestamptz;
+ALTER TABLE orders ADD COLUMN started_at timestamptz;
+UPDATE orders SET prep_minutes=5+2*quantity, promised_at=created_at+interval '30 minutes' WHERE promised_at IS NULL;
+ALTER TABLE orders ALTER COLUMN promised_at SET NOT NULL;
+ALTER TABLE orders ALTER COLUMN promised_at SET DEFAULT now()+interval '30 minutes';
+CREATE TABLE kitchen_config (id integer PRIMARY KEY CHECK (id=1), capacity integer NOT NULL CHECK (capacity BETWEEN 1 AND 4));
+INSERT INTO kitchen_config VALUES (1,2);
+CREATE TABLE couriers (id integer PRIMARY KEY, name text NOT NULL, pickup_minutes integer NOT NULL CHECK(pickup_minutes>0), available boolean NOT NULL DEFAULT true);
+INSERT INTO couriers VALUES (1,'Asha',3,true),(2,'Ravi',6,true),(3,'Meera',9,true);
+CREATE TABLE assignments (id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, order_id bigint NOT NULL REFERENCES orders(id), courier_id integer NOT NULL REFERENCES couriers(id), status text NOT NULL CHECK(status IN ('Assigned','PickedUp','Delivered','Revoked')), pickup_minutes integer NOT NULL, delivery_minutes integer NOT NULL, assigned_at timestamptz NOT NULL DEFAULT now(), ended_at timestamptz);
+CREATE UNIQUE INDEX one_active_order_assignment ON assignments(order_id) WHERE status IN ('Assigned','PickedUp');
+CREATE UNIQUE INDEX one_active_courier_assignment ON assignments(courier_id) WHERE status IN ('Assigned','PickedUp');
