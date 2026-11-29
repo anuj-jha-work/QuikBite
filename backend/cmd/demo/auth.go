@@ -104,7 +104,7 @@ func readCookie(r *http.Request, name string) string {
 
 //go:embed login.html
 var loginHTML string
-var loginPage = template.Must(template.New("login").Parse(loginHTML))
+var loginPage = template.Must(template.New("login").Parse(strings.Replace(strings.Replace(loginHTML, `<html lang="en">`, `<html lang="en" class="login-page">`, 1), `</head>`, `<link rel="stylesheet" href="/assets/brand.css"></head>`, 1)))
 
 func (a *authConfig) renderLogin(w http.ResponseWriter, notice string) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -122,6 +122,9 @@ func (s *store) authHandler(a *authConfig, next http.Handler) http.Handler {
 		// without disclosing URL paths or OAuth callback query parameters.
 		w.Header().Set("Referrer-Policy", "strict-origin")
 		w.Header().Set("X-Frame-Options", "DENY")
+		if r.Method == "GET" && serveBrandAsset(w, r.URL.Path) {
+			return
+		}
 		if r.Method == "GET" && (r.URL.Path == "/healthz" || r.URL.Path == "/readyz") {
 			next.ServeHTTP(w, r)
 			return

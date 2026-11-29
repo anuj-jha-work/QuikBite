@@ -92,7 +92,15 @@ func (s *store) migrate(ctx context.Context) error {
 }
 
 func (s *store) checkout(ctx context.Context, key string, qty int) (Order, int, error) {
-	if strings.TrimSpace(key) != key || key == "" || strings.HasPrefix(key, "future:") || len(key) > 100 || qty < 1 || qty > 10 {
+	c, ok := makeCart("", qty)
+	if !ok {
+		return Order{}, 400, nil
+	}
+	return s.checkoutCart(ctx, key, c)
+}
+
+func (s *store) checkoutCart(ctx context.Context, key string, c cart) (Order, int, error) {
+	if strings.TrimSpace(key) != key || key == "" || strings.HasPrefix(key, "future:") || len(key) > 100 || c.Quantity < 1 || c.Quantity > 10 {
 		return Order{}, 400, nil
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -103,7 +111,7 @@ func (s *store) checkout(ctx context.Context, key string, qty int) (Order, int, 
 	if err = lockInventory(ctx, tx); err != nil {
 		return Order{}, 503, err
 	}
-	o, status, err := checkoutTx(ctx, tx, scopedKey(ctx, key), qty, owner(ctx))
+	o, status, err := checkoutCartTx(ctx, tx, scopedKey(ctx, key), c, owner(ctx))
 	if err != nil || status >= 400 {
 		return o, status, err
 	}
@@ -115,14 +123,28 @@ func (s *store) checkout(ctx context.Context, key string, qty int) (Order, int, 
 
 // Caller holds the inventory lock. Ordinary and scheduled checkout share one atomic path.
 func checkoutTx(ctx context.Context, tx *sql.Tx, key string, qty int, user string) (Order, int, error) {
+	c, ok := makeCart("", qty)
+	if !ok {
+		return Order{}, 400, nil
+	}
+	return checkoutCartTx(ctx, tx, key, c, user)
+}
+
+func checkoutCartTx(ctx context.Context, tx *sql.Tx, key string, c cart, user string) (Order, int, error) {
+	qty := c.Quantity
 	var available int
 	if err := tx.QueryRowContext(ctx, `SELECT available FROM inventory WHERE id=1`).Scan(&available); err != nil {
 		return Order{}, 503, err
 	}
 	var o Order
-	err := tx.QueryRowContext(ctx, `SELECT id,quantity,total,status,prep_minutes,promised_at FROM orders WHERE request_key=$1`, key).Scan(&o.ID, &o.Quantity, &o.Total, &o.Status, &o.PrepMinutes, &o.PromisedAt)
+	var previous string
+	err := tx.QueryRowContext(ctx, `SELECT id,quantity,total,status,prep_minutes,promised_at,cart_key,menu_summary FROM orders WHERE request_key=$1`, key).Scan(&o.ID, &o.Quantity, &o.Total, &o.Status, &o.PrepMinutes, &o.PromisedAt, &previous, &o.MenuSummary)
 	if err == nil {
-		if o.Quantity != qty {
+		if previous == "" {
+			legacy, _ := makeCart("", o.Quantity)
+			previous = legacy.Key
+		}
+		if o.Quantity != qty || previous != c.Key || o.Total != c.Total {
 			return Order{}, 409, nil
 		}
 		return o, 200, nil
@@ -140,7 +162,7 @@ func checkoutTx(ctx context.Context, tx *sql.Tx, key string, qty int, user strin
 	if _, err = tx.ExecContext(ctx, `UPDATE inventory SET available=available-$1,reserved=reserved+$1 WHERE id=1`, qty); err != nil {
 		return Order{}, 503, err
 	}
-	if err = tx.QueryRowContext(ctx, `INSERT INTO orders(request_key,quantity,total,status,prep_minutes,promised_at,owner_id) VALUES($1,$2,$3,'Confirmed',$4,$5,NULLIF($6,'')) RETURNING id,quantity,total,status,prep_minutes,promised_at`, key, qty, qty*249, prepMinutes(qty), promise, user).Scan(&o.ID, &o.Quantity, &o.Total, &o.Status, &o.PrepMinutes, &o.PromisedAt); err != nil {
+	if err = tx.QueryRowContext(ctx, `INSERT INTO orders(request_key,quantity,total,status,prep_minutes,promised_at,owner_id,cart_key,menu_summary) VALUES($1,$2,$3,'Confirmed',$4,$5,NULLIF($6,''),$7,$8) RETURNING id,quantity,total,status,prep_minutes,promised_at,menu_summary`, key, qty, c.Total, prepMinutes(qty), promise, user, c.Key, c.Summary).Scan(&o.ID, &o.Quantity, &o.Total, &o.Status, &o.PrepMinutes, &o.PromisedAt, &o.MenuSummary); err != nil {
 		return Order{}, 503, err
 	}
 	if err = orderMovement(ctx, tx, o.ID, "reserve", qty); err != nil {
@@ -272,7 +294,7 @@ func (s *store) snapshot(ctx context.Context) (snapshot, error) {
 	if err = tx.QueryRowContext(ctx, `SELECT capacity,(SELECT count(*) FROM orders WHERE status='Preparing'),(SELECT count(*) FROM orders WHERE status='Confirmed') FROM kitchen_config WHERE id=1`).Scan(&v.Capacity, &v.Active, &v.Queued); err != nil {
 		return v, err
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT o.id,o.quantity,o.total,o.status,o.prep_minutes,o.promised_at,COALESCE(c.name,''),COALESCE(a.pickup_minutes,0),COALESCE(a.delivery_minutes,0),e.central_at,e.lower_at,e.upper_at,COALESCE(e.explanation,''),COALESCE(p.captured,0),COALESCE(p.refunded,0) FROM orders o LEFT JOIN assignments a ON a.order_id=o.id AND a.status IN ('Assigned','PickedUp') LEFT JOIN couriers c ON c.id=a.courier_id LEFT JOIN LATERAL (SELECT central_at,lower_at,upper_at,explanation FROM eta_estimates WHERE order_id=o.id ORDER BY id DESC LIMIT 1) e ON true LEFT JOIN LATERAL (SELECT sum(amount_minor) FILTER(WHERE kind='capture') captured,sum(amount_minor) FILTER(WHERE kind='refund') refunded FROM provider_events WHERE order_id=o.id) p ON true WHERE ($1 OR o.owner_id=$2) ORDER BY o.id ASC LIMIT 50`, staffScope(ctx), owner(ctx))
+	rows, err := tx.QueryContext(ctx, `SELECT o.id,o.quantity,o.total,o.status,o.prep_minutes,o.promised_at,COALESCE(c.name,''),COALESCE(a.pickup_minutes,0),COALESCE(a.delivery_minutes,0),e.central_at,e.lower_at,e.upper_at,COALESCE(e.explanation,''),COALESCE(p.captured,0),COALESCE(p.refunded,0),o.menu_summary FROM orders o LEFT JOIN assignments a ON a.order_id=o.id AND a.status IN ('Assigned','PickedUp') LEFT JOIN couriers c ON c.id=a.courier_id LEFT JOIN LATERAL (SELECT central_at,lower_at,upper_at,explanation FROM eta_estimates WHERE order_id=o.id ORDER BY id DESC LIMIT 1) e ON true LEFT JOIN LATERAL (SELECT sum(amount_minor) FILTER(WHERE kind='capture') captured,sum(amount_minor) FILTER(WHERE kind='refund') refunded FROM provider_events WHERE order_id=o.id) p ON true WHERE ($1 OR o.owner_id=$2) ORDER BY o.id ASC LIMIT 50`, staffScope(ctx), owner(ctx))
 	if err != nil {
 		return v, err
 	}
@@ -280,7 +302,7 @@ func (s *store) snapshot(ctx context.Context) (snapshot, error) {
 	for rows.Next() {
 		var o Order
 		var central, lower, upper sql.NullTime
-		if err = rows.Scan(&o.ID, &o.Quantity, &o.Total, &o.Status, &o.PrepMinutes, &o.PromisedAt, &o.Courier, &o.PickupMinutes, &o.DeliveryMinutes, &central, &lower, &upper, &o.ETA.Reason, &o.Captured, &o.Refunded); err != nil {
+		if err = rows.Scan(&o.ID, &o.Quantity, &o.Total, &o.Status, &o.PrepMinutes, &o.PromisedAt, &o.Courier, &o.PickupMinutes, &o.DeliveryMinutes, &central, &lower, &upper, &o.ETA.Reason, &o.Captured, &o.Refunded, &o.MenuSummary); err != nil {
 			return v, err
 		}
 		o.ETA.Central = central.Time

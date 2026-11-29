@@ -17,6 +17,7 @@ import (
 )
 
 type Order struct {
+	MenuSummary                    string    `json:"menu_summary"`
 	ID                             int64     `json:"id"`
 	Quantity                       int       `json:"quantity"`
 	Total                          int       `json:"total"`
@@ -82,7 +83,12 @@ func (s *store) routes() http.Handler {
 			return
 		}
 		qty, _ := strconv.Atoi(r.FormValue("quantity"))
-		o, status, err := s.checkout(r.Context(), r.FormValue("key"), qty)
+		c, ok := makeCart(r.FormValue("cart"), qty)
+		if !ok {
+			http.Error(w, "Choose 1–10 valid portions", 400)
+			return
+		}
+		o, status, err := s.checkoutCart(r.Context(), r.FormValue("key"), c)
 		if err != nil {
 			slog.Warn("checkout_failed", "status", status)
 		}
@@ -160,7 +166,7 @@ func (s *store) routes() http.Handler {
 		}
 		id, _ := strconv.ParseInt(r.FormValue("id"), 10, 64)
 		amount, err := strconv.ParseInt(r.FormValue("amount"), 10, 64)
-		if err != nil || amount < 1 || amount > 2490 {
+		if err != nil || amount < 1 || amount > 3500 {
 			http.Error(w, "Enter a whole rupee refund", 400)
 			return
 		}
@@ -194,14 +200,18 @@ func (s *store) routes() http.Handler {
 //go:embed page.html
 var pageHTML string
 
+//go:embed menu.html
+var menuHTML string
+
 var page = template.Must(template.New("demo").Funcs(template.FuncMap{
+	"dishes": func() []dish { return menu },
 	"next": func(s string) string {
 		return map[string]string{"Confirmed": "Preparing", "Preparing": "Ready", "Assigned": "PickedUp", "PickedUp": "Delivered"}[s]
 	},
-	"clock": func(t time.Time) string { return t.UTC().Format("15:04 UTC") },
-	"date":  func(t time.Time) string { return t.UTC().Format("Jan 02, 15:04 UTC") },
+	"clock": func(t time.Time) string { return t.In(time.FixedZone("IST", 19800)).Format("3:04 PM IST") },
+	"date":  func(t time.Time) string { return t.In(time.FixedZone("IST", 19800)).Format("02 Jan, 3:04 PM IST") },
 	"money": func(n int64) string { return strconv.FormatInt(n/100, 10) + "." + fmt.Sprintf("%02d", n%100) },
-}).Parse(pageHTML))
+}).Parse(menuHTML + strings.ReplaceAll(pageHTML, "<strong>QB-{{.ID}}</strong>", "<strong>QB-{{.ID}}</strong><span class=\"dish-summary\">{{.MenuSummary}}</span>")))
 
 func main() {
 	loadLocalEnv()
