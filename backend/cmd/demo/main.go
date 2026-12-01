@@ -6,6 +6,7 @@ import (
 	_ "embed"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"html/template"
 	"log/slog"
 	"net/http"
@@ -13,6 +14,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/lib/pq"
 )
 
 type Order struct {
@@ -89,7 +92,12 @@ func (s *store) routes() http.Handler {
 		}
 		o, status, err := s.checkoutCart(r.Context(), r.FormValue("key"), c)
 		if err != nil {
-			slog.Warn("checkout_failed", "status", status)
+			var dbErr *pq.Error
+			if errors.As(err, &dbErr) {
+				slog.Warn("checkout_failed", "status", status, "sqlstate", string(dbErr.Code), "constraint", dbErr.Constraint)
+			} else {
+				slog.Warn("checkout_failed", "status", status)
+			}
 		}
 		if status >= 400 {
 			http.Error(w, map[int]string{400: "Invalid quantity or request key", 409: "Insufficient stock or conflicting checkout key", 503: "Database unavailable; retry the same request"}[status], status)
