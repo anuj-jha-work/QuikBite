@@ -11,3 +11,5 @@
   <div class="menu-footer"><strong>Good food is worth planning for.</strong><a href="#planning" data-nav="planning">Schedule paneer bowls or order for the gang ↗</a><span>Images are illustrative · demo kitchen</span></div><div id="your-orders"></div>
 </section>
 {{end}}
+
+{{define "orderHeader"}}<div class="order-head order-heading"><div class="order-identity"><h3>{{orderTitle .MenuSummary}}</h3><span class="order-reference">Order #{{.ID}}</span></div><span class="tag {{.Status}}">{{label .Status}}</span></div>{{end}}

@@ -33,7 +33,7 @@ func TestCustomerViewNoStaffControls(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, forbidden := range []string{"Kitchen command center", "Dispatch mission control", "Payment events", "Run scheduler", "Record waste"} {
-		if strings.Contains(b.String(), forbidden) {
+		if strings.Contains(strings.ToLower(b.String()), strings.ToLower(forbidden)) {
 			t.Errorf("customer rendered staff UI: %s", forbidden)
 		}
 	}

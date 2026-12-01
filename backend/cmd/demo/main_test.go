@@ -192,7 +192,7 @@ func TestOperationsPage(t *testing.T) {
 	if err := page.Execute(&b, v); err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"Kitchen capacity", "Simulated couriers", "Asha", "Simulate pickup", "Stations busy", "promised ready at"} {
+	for _, want := range []string{"Kitchen Capacity", "Simulated Couriers", "Asha", "Simulate Pickup", "Stations Busy", "promised ready at"} {
 		if !strings.Contains(b.String(), want) {
 			t.Fatalf("missing %s", want)
 		}

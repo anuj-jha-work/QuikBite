@@ -32,7 +32,7 @@ func TestMenuRendering(t *testing.T) {
 	if err := page.Execute(&b, snapshot{Stock: 5, Key: "key", SignedIn: true}); err != nil {
 		t.Fatal(err)
 	}
-	for _, word := range []string{"Hyderabadi veg dum biryani", "Amritsari chole kulcha", "Paneer kathi roll", "data-cart-form", "₹279", "/assets/brand.css"} {
+	for _, word := range []string{"Hyderabadi Veg Dum Biryani", "Amritsari Chole Kulcha", "Paneer Kathi Roll", "data-cart-form", "₹279", "/assets/brand.css"} {
 		if !strings.Contains(b.String(), word) {
 			t.Errorf("missing %s", word)
 		}

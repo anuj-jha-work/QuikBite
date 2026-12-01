@@ -12,10 +12,10 @@ type dish struct {
 }
 
 var menu = []dish{
-	{"paneer", "Tandoori paneer bowl", "Jeera rice, smoky paneer, kachumber and pudina chutney.", "House favourite", "paneer", 249},
-	{"biryani", "Hyderabadi veg dum biryani", "Slow-cooked basmati, fragrant masala and cooling raita.", "Dum special", "biryani", 279},
-	{"chole", "Amritsari chole kulcha", "Spiced chickpeas, buttered kulcha and pickled onions.", "Punjabi classic", "chole", 189},
-	{"roll", "Paneer kathi roll", "Charred paneer, tangy onions and mint chutney in a flaky paratha.", "Street favourite", "roll", 169},
+	{"paneer", "Tandoori Paneer Bowl", "Jeera rice, smoky paneer, kachumber and pudina chutney.", "House Favourite", "paneer", 249},
+	{"biryani", "Hyderabadi Veg Dum Biryani", "Slow-cooked basmati, fragrant masala and cooling raita.", "Dum Special", "biryani", 279},
+	{"chole", "Amritsari Chole Kulcha", "Spiced chickpeas, buttered kulcha and pickled onions.", "Punjabi Classic", "chole", 189},
+	{"roll", "Paneer Kathi Roll", "Charred paneer, tangy onions and mint chutney in a flaky paratha.", "Street Favourite", "roll", 169},
 }
 
 type cartItem struct {

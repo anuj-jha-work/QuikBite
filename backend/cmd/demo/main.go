@@ -6,7 +6,6 @@ import (
 	_ "embed"
 	"encoding/hex"
 	"encoding/json"
-	"fmt"
 	"html/template"
 	"log/slog"
 	"net/http"
@@ -204,14 +203,18 @@ var pageHTML string
 var menuHTML string
 
 var page = template.Must(template.New("demo").Funcs(template.FuncMap{
-	"dishes": func() []dish { return menu },
+	"dishes":     func() []dish { return menu },
+	"label":      presentationLabel,
+	"portions":   portionLabel,
+	"orderTitle": orderTitle,
 	"next": func(s string) string {
 		return map[string]string{"Confirmed": "Preparing", "Preparing": "Ready", "Assigned": "PickedUp", "PickedUp": "Delivered"}[s]
 	},
-	"clock": func(t time.Time) string { return t.In(time.FixedZone("IST", 19800)).Format("3:04 PM IST") },
-	"date":  func(t time.Time) string { return t.In(time.FixedZone("IST", 19800)).Format("02 Jan, 3:04 PM IST") },
-	"money": func(n int64) string { return strconv.FormatInt(n/100, 10) + "." + fmt.Sprintf("%02d", n%100) },
-}).Parse(menuHTML + strings.ReplaceAll(pageHTML, "<strong>QB-{{.ID}}</strong>", "<strong>QB-{{.ID}}</strong><span class=\"dish-summary\">{{.MenuSummary}}</span>")))
+	"clock":  func(t time.Time) string { return t.In(time.FixedZone("IST", 19800)).Format("3:04 PM IST") },
+	"date":   func(t time.Time) string { return t.In(time.FixedZone("IST", 19800)).Format("02 Jan, 3:04 PM IST") },
+	"money":  formatRupees,
+	"rupees": func(n int) string { return formatIndianInteger(int64(n)) },
+}).Parse(menuHTML + pageHTML))
 
 func main() {
 	loadLocalEnv()
