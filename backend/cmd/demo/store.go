@@ -24,6 +24,7 @@ type snapshot struct {
 	Stock, Reserved, Consumed           int
 	Wasted, InventoryIssues             int
 	Movements                           []Movement
+	DishInventory                       []DishStock
 	FutureOrders                        []FutureOrder
 	Groups                              []Group
 	Rules                               []Recurring
@@ -34,6 +35,15 @@ type snapshot struct {
 	ReconcileIssues, Evaluated, Covered int
 	MeanError                           float64
 	Key                                 string
+}
+
+func (v snapshot) AvailableFor(id string) int {
+	for _, d := range v.DishInventory {
+		if d.ID == id {
+			return d.Available
+		}
+	}
+	return 0
 }
 
 func openStore(ctx context.Context, raw string) (*store, error) {
@@ -155,6 +165,17 @@ func checkoutCartTx(ctx context.Context, tx *sql.Tx, key string, c cart, user st
 	if qty > available {
 		return Order{}, 409, nil
 	}
+	for _, d := range menu {
+		if q := c.DishQuantities[d.ID]; q > 0 {
+			var stock int
+			if err = tx.QueryRowContext(ctx, `SELECT available FROM dish_inventory WHERE dish_id=$1`, d.ID).Scan(&stock); err != nil {
+				return Order{}, 503, err
+			}
+			if q > stock {
+				return Order{}, 409, nil
+			}
+		}
+	}
 	promise, err := kitchenEstimate(ctx, tx, qty)
 	if err != nil {
 		return Order{}, 503, err
@@ -164,6 +185,13 @@ func checkoutCartTx(ctx context.Context, tx *sql.Tx, key string, c cart, user st
 	}
 	if err = tx.QueryRowContext(ctx, `INSERT INTO orders(request_key,quantity,total,status,prep_minutes,promised_at,owner_id,cart_key,menu_summary) VALUES($1,$2,$3,'Confirmed',$4,$5,NULLIF($6,''),$7,$8) RETURNING id,quantity,total,status,prep_minutes,promised_at,menu_summary`, key, qty, c.Total, prepMinutes(qty), promise, user, c.Key, c.Summary).Scan(&o.ID, &o.Quantity, &o.Total, &o.Status, &o.PrepMinutes, &o.PromisedAt, &o.MenuSummary); err != nil {
 		return Order{}, 503, err
+	}
+	for _, d := range menu {
+		if q := c.DishQuantities[d.ID]; q > 0 {
+			if _, err = tx.ExecContext(ctx, `INSERT INTO order_dishes(order_id,dish_id,quantity) VALUES($1,$2,$3)`, o.ID, d.ID, q); err != nil {
+				return Order{}, 503, err
+			}
+		}
 	}
 	if err = orderMovement(ctx, tx, o.ID, "reserve", qty); err != nil {
 		return Order{}, 503, err
@@ -289,6 +317,9 @@ func (s *store) snapshot(ctx context.Context) (snapshot, error) {
 	}
 	defer tx.Rollback()
 	if err = tx.QueryRowContext(ctx, `SELECT available,reserved,consumed,wasted FROM inventory WHERE id=1`).Scan(&v.Stock, &v.Reserved, &v.Consumed, &v.Wasted); err != nil {
+		return v, err
+	}
+	if err = loadDishStock(ctx, tx, &v); err != nil {
 		return v, err
 	}
 	if err = tx.QueryRowContext(ctx, `SELECT capacity,(SELECT count(*) FROM orders WHERE status='Preparing'),(SELECT count(*) FROM orders WHERE status='Confirmed') FROM kitchen_config WHERE id=1`).Scan(&v.Capacity, &v.Active, &v.Queued); err != nil {

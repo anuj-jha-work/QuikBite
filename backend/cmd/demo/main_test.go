@@ -87,7 +87,7 @@ func TestPostgresPersistenceAndConcurrency(t *testing.T) {
 	}
 	wg.Wait()
 	v, err := s.snapshot(ctx)
-	if err != nil || v.Stock != 0 || v.Reserved != 10 || len(v.Orders) != 10 {
+	if err != nil || v.Stock != 15 || v.AvailableFor("paneer") != 0 || v.Reserved != 10 || len(v.Orders) != 10 {
 		t.Fatalf("stock=%d reserved=%d orders=%d", v.Stock, v.Reserved, len(v.Orders))
 	}
 	o := v.Orders[0]
@@ -136,7 +136,7 @@ func TestPostgresPersistenceAndConcurrency(t *testing.T) {
 		t.Fatal("migration replay failed")
 	}
 	v, err = reopened.snapshot(ctx)
-	if err != nil || v.Stock != 0 || v.Reserved != 9 || v.Consumed != 1 || len(v.Orders) != 11 {
+	if err != nil || v.Stock != 15 || v.AvailableFor("paneer") != 0 || v.Reserved != 9 || v.Consumed != 1 || len(v.Orders) != 11 {
 		t.Fatalf("unexpected persisted counters: %+v", v)
 	}
 }
@@ -250,7 +250,7 @@ func TestPostgresSchedulingAndInventory(t *testing.T) {
 		t.Fatal("group", status)
 	}
 	v, e := s.snapshot(ctx)
-	if e != nil || len(v.Groups) != 1 || v.Stock != 13 || v.Wasted != 2 || v.InventoryIssues != 0 {
+	if e != nil || len(v.Groups) != 1 || v.Stock != 28 || v.AvailableFor("paneer") != 13 || v.Wasted != 2 || v.InventoryIssues != 0 {
 		t.Fatalf("unexpected initial state %+v", v)
 	}
 	g := v.Groups[0].ID
@@ -270,7 +270,7 @@ func TestPostgresSchedulingAndInventory(t *testing.T) {
 		t.Fatal("scheduler retry", status)
 	}
 	v, e = s.snapshot(ctx)
-	if e != nil || len(v.Orders) != 3 || v.Stock != 7 || v.Reserved != 6 || v.Groups[0].State != "Finalized" || v.InventoryIssues != 0 {
+	if e != nil || len(v.Orders) != 3 || v.Stock != 22 || v.AvailableFor("paneer") != 7 || v.Reserved != 6 || v.Groups[0].State != "Finalized" || v.InventoryIssues != 0 {
 		t.Fatalf("unexpected released state %+v", v)
 	}
 	if status, _ := s.contribute(ctx, g, "Alex", 3); status != 409 {

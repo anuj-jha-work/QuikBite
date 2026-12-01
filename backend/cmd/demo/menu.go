@@ -26,6 +26,7 @@ type cartItem struct {
 type cart struct {
 	Quantity, Total int
 	Key, Summary    string
+	DishQuantities  map[string]int
 }
 
 func makeCart(raw string, legacyQty int) (cart, bool) {
@@ -55,7 +56,7 @@ func makeCart(raw string, legacyQty int) (cart, bool) {
 		}
 		counts[i.ID+":"+i.Spice] += i.Quantity
 	}
-	var c cart
+	c := cart{DishQuantities: make(map[string]int)}
 	var keys, labels []string
 	for _, d := range menu {
 		for _, spice := range []string{"mild", "medium", "hot"} {
@@ -64,6 +65,7 @@ func makeCart(raw string, legacyQty int) (cart, bool) {
 				continue
 			}
 			c.Quantity += q
+			c.DishQuantities[d.ID] += q
 			c.Total += q * d.Price
 			keys = append(keys, fmt.Sprintf("%s:%s:%d", d.ID, spice, q))
 			labels = append(labels, fmt.Sprintf("%d× %s (%s)", q, d.Name, spice))

@@ -385,16 +385,18 @@ func loadPlanning(ctx context.Context, tx *sql.Tx, v *snapshot) error {
 	if err != nil {
 		return err
 	}
-	rows, err = tx.QueryContext(ctx, `SELECT kind,available_delta,reserved_delta,consumed_delta,wasted_delta,recorded_at FROM stock_movements ORDER BY id DESC LIMIT 12`)
+	rows, err = tx.QueryContext(ctx, `SELECT kind,dish_id,available_delta,reserved_delta,consumed_delta,wasted_delta,recorded_at FROM dish_stock_movements ORDER BY id DESC LIMIT 20`)
 	if err != nil {
 		return err
 	}
 	for rows.Next() {
 		var x Movement
-		if err = rows.Scan(&x.Kind, &x.Available, &x.Reserved, &x.Consumed, &x.Wasted, &x.At); err != nil {
+		var dishID string
+		if err = rows.Scan(&x.Kind, &dishID, &x.Available, &x.Reserved, &x.Consumed, &x.Wasted, &x.At); err != nil {
 			rows.Close()
 			return err
 		}
+		x.DishName = dishName(dishID)
 		v.Movements = append(v.Movements, x)
 	}
 	err = rows.Err()
@@ -402,5 +404,5 @@ func loadPlanning(ctx context.Context, tx *sql.Tx, v *snapshot) error {
 	if err != nil {
 		return err
 	}
-	return tx.QueryRowContext(ctx, `SELECT count(*) FROM inventory i CROSS JOIN (SELECT COALESCE(sum(available_delta),0) a,COALESCE(sum(reserved_delta),0) r,COALESCE(sum(consumed_delta),0) c,COALESCE(sum(wasted_delta),0) w FROM stock_movements) m WHERE i.available<>m.a OR i.reserved<>m.r OR i.consumed<>m.c OR i.wasted<>m.w`).Scan(&v.InventoryIssues)
+	return tx.QueryRowContext(ctx, `SELECT (SELECT count(*) FROM inventory i CROSS JOIN (SELECT COALESCE(sum(available_delta),0) a,COALESCE(sum(reserved_delta),0) r,COALESCE(sum(consumed_delta),0) c,COALESCE(sum(wasted_delta),0) w FROM stock_movements) m WHERE i.available<>m.a OR i.reserved<>m.r OR i.consumed<>m.c OR i.wasted<>m.w) + (SELECT count(*) FROM dish_inventory d LEFT JOIN (SELECT dish_id,sum(available_delta) a,sum(reserved_delta) r,sum(consumed_delta) c,sum(wasted_delta) w FROM dish_stock_movements GROUP BY dish_id) m USING(dish_id) WHERE d.available<>COALESCE(m.a,0) OR d.reserved<>COALESCE(m.r,0) OR d.consumed<>COALESCE(m.c,0) OR d.wasted<>COALESCE(m.w,0)) + (SELECT count(*) FROM inventory i CROSS JOIN (SELECT sum(available) a,sum(reserved) r,sum(consumed) c,sum(wasted) w FROM dish_inventory) d WHERE i.available<>d.a OR i.reserved<>d.r OR i.consumed<>d.c OR i.wasted<>d.w)`).Scan(&v.InventoryIssues)
 }

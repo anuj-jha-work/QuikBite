@@ -47,6 +47,10 @@ func (s *store) planningRoutes(mux *http.ServeMux) {
 	post("/cancel-plan", func(r *http.Request) (int, error) { return s.cancelPlan(r.Context(), r.FormValue("kind"), idField(r)) })
 	post("/scheduler", func(r *http.Request) (int, error) { return s.runScheduler(r.Context(), intField(r, "advance")) })
 	post("/inventory", func(r *http.Request) (int, error) {
-		return s.adjustStock(r.Context(), r.FormValue("key"), r.FormValue("kind"), intField(r, "quantity"))
+		dishID := r.FormValue("dish")
+		if dishID == "" {
+			dishID = "paneer"
+		}
+		return s.adjustDishStock(r.Context(), r.FormValue("key"), r.FormValue("kind"), dishID, intField(r, "quantity"))
 	})
 }
