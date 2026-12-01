@@ -1,4 +1,6 @@
-# QuikBite Architecture and API Reference
+# QuikBite Original Architecture and API Reference
+
+This document describes the original React/MongoDB implementation. For the current Go/PostgreSQL application, see [QuickBite Application Reference](backend/cmd/demo/README.md).
 
 ## 1. Request flow
 

@@ -1,4 +1,6 @@
-# Go Learning and Interview Guide
+# Go Learning and Interview Guide — Original Implementation
+
+This guide covers the original MongoDB-backed API. For the current application structure and design, refer to the [project README](README.md).
 
 This guide explains the Go code in QuikBite in simple, interview-ready terms.
 

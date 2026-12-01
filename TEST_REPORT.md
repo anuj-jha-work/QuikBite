@@ -1,4 +1,6 @@
-# QuikBite Test Report
+# QuikBite Original Test Report
+
+This report covers the original React/MongoDB implementation. Current application test instructions and integration-test requirements are described in [QuickBite Application Reference](backend/cmd/demo/README.md#tests).
 
 ## Automated checks completed
 

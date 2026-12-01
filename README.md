@@ -1,181 +1,136 @@
-# QuikBite
+# QuickBite
 
-QuikBite is a full-stack food-delivery application. Customers browse food,
-manage a cart, and place orders. Admins manage food, users, and order status.
+QuickBite is an Indian food-ordering and fulfillment platform that connects a customer storefront with kitchen operations, dispatch, inventory and finance. It demonstrates how a food delivery system handles orders beyond checkout, including stock reservation, kitchen capacity, estimated delivery times and reliable payment accounting.
 
-## What this project demonstrates
+**Live application:** [quikbite-evolved.onrender.com](https://quikbite-evolved.onrender.com/)
 
-- React and Vite for two separate frontends
-- Go REST API for backend services
-- MongoDB Atlas for persistent data
-- JWT authentication and bcrypt password hashing
-- Role-based access control for admin routes
-- Cloudinary for production image uploads
-- Render and Vercel deployment without Docker
+The current release uses Google sign-in. Access is limited to approved Google OAuth test users while consent-screen publishing is pending. All payments and courier activity are simulated.
 
-## Project structure
+## Features
+
+- **Customer storefront:** Indian menu, mixed-dish cart, spice customization, rupee pricing, order tracking and cancellation.
+- **Kitchen operations:** FIFO preparation queue, configurable station capacity and capacity-aware preparation promises.
+- **Dispatch:** simulated courier assignment, pickup, delivery and reassignment when a courier goes offline before pickup.
+- **Delivery estimates:** dynamically updated ETA intervals with recorded predictions and delivery-time evaluation.
+- **Payments:** simulated capture and refund events, idempotent callback replay and a balanced ledger with reconciliation.
+- **Plan ahead:** scheduled, recurring and organizer-paid group orders with capacity reservation and manual release.
+- **Dish-wise inventory:** independent available, reserved, consumed and waste counts, restocking, stock movement history and reconciliation.
+- **Authentication:** verified Google identity, revocable sessions, customer-owned orders and staff-only operations.
+
+## Technology stack
+
+| Layer | Technology |
+| --- | --- |
+| Backend | Go 1.26+, standard-library HTTP server |
+| Frontend | Server-rendered HTML templates, CSS, vanilla JavaScript |
+| Database | Managed PostgreSQL on Neon |
+| Identity | Google OpenID Connect (OAuth 2.0) |
+| Hosting | Render Free web service |
+| Testing | Go testing package, PostgreSQL integration tests |
+
+## Architecture
+
+```mermaid
+flowchart LR
+    Customer[Customer browser] --> App[Go web application]
+    Staff[Staff dashboard] --> App
+    App --> Identity[Google OpenID Connect]
+    App --> DB[(Neon PostgreSQL)]
+    App --> Assets[Embedded HTML, CSS and JavaScript]
+    DB --> Orders[Orders and order items]
+    DB --> Stock[Dish inventory and stock journal]
+    DB --> Operations[Kitchen, couriers and ETA]
+    DB --> Finance[Payment events and ledger]
+    DB --> Planning[Scheduled, recurring and group orders]
+```
+
+Checkout validates dish quantities and computes prices on the server. A database transaction reserves each selected dish, creates the order, records its stock movements and captures the simulated payment. The same transaction also protects against concurrent stock reservations. Idempotency keys prevent duplicates when a request is retried.
+
+```mermaid
+stateDiagram-v2
+    [*] --> Confirmed: Checkout / reserve stock
+    Confirmed --> Cancelled: Cancel / release stock and refund
+    Confirmed --> Preparing: Start / consume reserved stock
+    Preparing --> Ready: Finish preparation
+    Ready --> Assigned: Assign available courier
+    Assigned --> PickedUp: Simulate pickup
+    PickedUp --> Delivered: Simulate delivery
+    Cancelled --> [*]
+    Delivered --> [*]
+```
+
+## Repository structure
 
 ```text
 QuikBite/
-├── frontend/   # Customer React application
-├── admin/      # Admin React application
-└── backend/    # Go API
-    ├── cmd/api/              # Application entry point
-    └── internal/
-        ├── config/           # Environment loading and validation
-        ├── httpapi/          # Routes, middleware, and handlers
-        ├── models/           # MongoDB and JSON data structures
-        └── repository/       # MongoDB queries
+├── backend/
+│   ├── cmd/demo/           # Current deployed application
+│   │   ├── migrations/     # Versioned PostgreSQL schema
+│   │   ├── main.go         # HTTP routes and application startup
+│   │   ├── auth.go         # Google identity and session authorization
+│   │   ├── store.go        # Transactions and order lifecycle
+│   │   ├── menu.go         # Menu and cart validation
+│   │   ├── inventory.go    # Dish stock and movement journal
+│   │   ├── fulfillment.go  # Kitchen and courier assignment
+│   │   ├── eta.go          # Delivery estimates
+│   │   ├── finance.go      # Payment ledger
+│   │   ├── scheduling.go   # Future and group order workflows
+│   │   └── *.html, *.css, *.js
+│   ├── cmd/api/            # Original Go API (legacy)
+│   └── internal/           # Original API packages (legacy)
+├── frontend/               # Original customer React app (legacy)
+└── admin/                  # Original staff React app (legacy)
 ```
 
-## How the application works
+The current release is kept on the [quickbite-auth branch](https://github.com/anuj-jha-work/QuikBite/tree/quickbite-auth). The original React/MongoDB implementation remains in the repository for reference.
 
-```text
-Customer/Admin browser
-        │  HTTP + JSON/JWT
-        ▼
-      Go API
-        │
-        ├── MongoDB Atlas: users, foods, orders
-        └── Cloudinary: production images
-```
+## Local development
 
-The frontends call the Go API using `VITE_API_URL`. The API validates the JWT,
-checks permissions, performs the database operation, and returns JSON.
+Prerequisites: Go 1.26 or later, a managed PostgreSQL database and a Google OAuth web client. No local PostgreSQL server is required.
 
-## Run locally
-
-### 1. Configure the backend
-
-Copy `backend/.env.example` to `backend/.env` and add a real MongoDB URL and
-local admin credentials. Never commit `.env`.
-
-For local development, the important values are:
-
-```env
-PORT=5000
-MONGO_URL=mongodb+srv://username:password@cluster.mongodb.net/quikbite
-MONGO_DATABASE=quikbite
-JWT_SECRET=use_a_long_random_secret
-ADMIN_EMAIL=admin@quikbite.com
-ADMIN_PASSWORD=use_a_strong_password
-ENVIRONMENT=development
-CORS_ORIGINS=http://localhost:5173,http://localhost:5174
-IMAGE_STORAGE=local
-UPLOAD_DIR=uploads
-MAX_BODY_SIZE=10485760
-```
-
-### 2. Start the Go API
-
-```powershell
-cd backend
+```bash
+git clone --branch quickbite-auth https://github.com/anuj-jha-work/QuikBite.git
+cd QuikBite/backend/cmd/demo
 go mod download
-go test ./...
-go run ./cmd/api
 ```
 
-The API runs on `http://localhost:5000`. Check it at
-`http://localhost:5000/healthz`.
-
-### 3. Start the customer frontend
-
-```powershell
-cd frontend
-npm ci
-npm run dev
-```
-
-### 4. Start the admin frontend
-
-```powershell
-cd admin
-npm ci
-npm run dev
-```
-
-Each frontend needs a `.env` file containing:
+Create a local, git-ignored `.env` in this directory:
 
 ```env
-VITE_API_URL=http://localhost:5000
+DATABASE_URL=postgresql://USER:PASSWORD@HOST/DB?sslmode=verify-full
+GOOGLE_CLIENT_ID=YOUR_GOOGLE_CLIENT_ID
+GOOGLE_CLIENT_SECRET=YOUR_GOOGLE_CLIENT_SECRET
+QUICKBITE_BASE_URL=http://localhost:8080
+QUICKBITE_ADMIN_EMAILS=staff@example.com
+PORT=8080
 ```
 
-## Main API features
+Register `http://localhost:8080/auth/google/callback` as an authorized redirect URI in Google Cloud. Use separate synthetic development data and never commit credentials. The application applies versioned migrations on startup.
 
-- Public food listing
-- User registration and login
-- Current-user profile
-- Cart add, remove, and update
-- Checkout and order history
-- Admin food CRUD
-- Admin dashboard statistics
-- Admin user and order management
-- Image upload
+```bash
+go run .
+```
 
-See [ARCHITECTURE.md](./ARCHITECTURE.md) for the complete endpoint table and
-data-flow explanation.
+Open [http://localhost:8080](http://localhost:8080).
 
-## Production deployment
+## Tests and verification
 
-- Customer frontend: [quik-bite-91xgc20js-roger2005.vercel.app](https://quik-bite-91xgc20js-roger2005.vercel.app) (Vercel, root directory `frontend`)
-- Admin frontend: Vercel, root directory `admin`
-- Go API: [quikbite-go-api.onrender.com](https://quikbite-go-api.onrender.com) (Render native Go service, root directory `backend`)
-- Database: MongoDB Atlas
-- Images: Cloudinary
-
-See [DEPLOYMENT.md](./DEPLOYMENT.md) for the step-by-step deployment guide.
-
-## Interview revision
-
-### Why use a repository layer?
-
-Handlers should deal with HTTP requests and responses, not MongoDB query
-details. The repository layer keeps database code separate and makes handlers
-easier to test.
-
-### Why use middleware?
-
-Authentication and admin authorization are repeated rules. Middleware applies
-them consistently before a protected handler runs.
-
-### Why use context?
-
-`r.Context()` carries request cancellation and deadlines into MongoDB calls.
-If the client disconnects, unnecessary database work can stop.
-
-### Why use JWT and bcrypt?
-
-JWT proves which user is making a request. Bcrypt stores passwords as slow,
-one-way hashes instead of plain text. The API still checks authorization before
-allowing admin operations.
-
-### Why Cloudinary in production?
-
-Render's local filesystem is not guaranteed to persist after a restart or
-redeploy. Cloudinary stores images externally and the API saves the resulting
-HTTPS URL in MongoDB.
-
-See [GO_LEARNING_GUIDE.md](./GO_LEARNING_GUIDE.md) for definitions, keywords,
-and interview answers for the Go concepts used here.
-
-## Verification commands
-
-```powershell
-cd backend
-gofmt -w .
-go test ./...
+```bash
+go test -v ./...
 go vet ./...
-go build ./cmd/api
-
-cd ..\frontend
-npm run build
-
-cd ..\admin
-npm run build
+go build .
 ```
 
-## Security rules
+The PostgreSQL integration suite runs when `DATABASE_TEST_URL` points to a separate disposable managed test database using TLS verification. Without it, those tests are skipped. Never point the test suite at the live application database.
 
-Do not commit MongoDB passwords, JWT secrets, admin passwords, Cloudinary
-secrets, or `.env` files. Production requires HTTPS CORS origins, a strong JWT
-secret, and Cloudinary storage.
+Live smoke tests have verified Google sign-in and logout, mixed-dish checkout, stock reservation and restoration, cancellation/refund, dish restocking and waste recording, and stock reconciliation. The full database integration suite is available for independent verification.
+
+## Deployment and documentation
+
+The current release runs on Render Free and Neon with no paid services configured. The web service may sleep when idle, and free-tier limits apply. See the [application documentation](backend/cmd/demo/README.md) for the configuration, endpoint reference, test scenarios and backup instructions.
+
+Historical documentation for the original implementation: [Architecture](ARCHITECTURE.md) · [Deployment](DEPLOYMENT.md) · [Test report](TEST_REPORT.md) · [Go guide](GO_LEARNING_GUIDE.md).
+
+## Scope and limitations
+
+QuickBite models a single kitchen and location. It is a deployed portfolio application, not a commercial food-delivery service. Real payment gateways, live GPS or delivery partners, automated background scheduling, email OTP, and ingredient-level inventory remain outside the current scope.

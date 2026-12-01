@@ -1,4 +1,6 @@
-# QuikBite Deployment Guide
+# QuikBite Original Deployment Guide
+
+This guide is historical and describes the original React/MongoDB implementation. Its deployment URLs are not the current service. See [current deployment configuration](backend/cmd/demo/README.md#deployment).
 
 This project uses native deployments. No Dockerfile or Docker Compose file is
 required.
