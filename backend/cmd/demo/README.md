@@ -95,7 +95,7 @@ Test coverage includes validation, cart normalization, server-rendered templates
 
 ## Deployment
 
-The current Render web service uses the `quickbite-auth` branch, a Free instance, the Go runtime and the following configuration:
+The current Render web service uses the `main` branch, a Free instance, the Go runtime and the following configuration:
 
 | Setting | Value |
 | --- | --- |

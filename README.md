@@ -82,14 +82,14 @@ QuikBite/
 └── admin/                  # Original staff React app (legacy)
 ```
 
-The current release is kept on the [quickbite-auth branch](https://github.com/anuj-jha-work/QuikBite/tree/quickbite-auth). The original React/MongoDB implementation remains in the repository for reference.
+The current release is maintained on `main`. The original React/MongoDB implementation remains in the repository for reference.
 
 ## Local development
 
 Prerequisites: Go 1.26 or later, a managed PostgreSQL database and a Google OAuth web client. No local PostgreSQL server is required.
 
 ```bash
-git clone --branch quickbite-auth https://github.com/anuj-jha-work/QuikBite.git
+git clone https://github.com/anuj-jha-work/QuikBite.git
 cd QuikBite/backend/cmd/demo
 go mod download
 ```
